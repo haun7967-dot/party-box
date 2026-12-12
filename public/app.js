@@ -1,7 +1,8 @@
 import { renderQrSvg } from './qrcode.js';
+import { GAME_GUIDES } from './gameGuides.js';
 
 const GAMES = [
-  { id: 'liar', icon: '🤥', name: '라이어 게임', sub: '3~16인 · 일반/바보 모드 · 140+ 단어' },
+  { id: 'liar', icon: '🤥', name: '라이어 게임', sub: '3~16인 · 일반/바보 · 기본팩/직접출제' },
   { id: 'spyfall', icon: '🕵️', name: '스파이폴', sub: '3~12인 · 24개 장소 & 직업 · 소거 메모' },
   { id: 'insider', icon: '👁️', name: '인사이더', sub: '4~10인 · 스무고개 + 역산 타이머 색출' },
   { id: 'werewolf', icon: '🐺', name: '원나잇 웨어울프', sub: '3~10인 · 중앙 3장 & 공식 밤 행동 자동' },
@@ -27,7 +28,9 @@ let holdCleanups = [];
 // Local UI state
 let lobbyConfig = {
   liarMode: 'normal',
+  liarWordSource: 'pack', // 'pack' | 'custom'
   liarCategory: '전체',
+  liarCustomTopic: '',
   liarCount: 1,
   spyCount: 1,
   avalonPercivalMorgana: true,
@@ -129,7 +132,7 @@ function connectSocket(initialPayload) {
       werewolfDraft = { mode: 'player', targetId: '', target1: '', target2: '', centerIdx: 0, center1: 0, center2: 1 };
       avalonDraftTeam = new Set();
       haptic('success');
-      showToast('새 게임이 시작되었습니다! 카드를 꾹 눌러 확인하세요.');
+      showToast('새 게임이 시작되었습니다!');
       return;
     }
 
@@ -249,6 +252,40 @@ function startClockLoop() {
   clockTimer = setInterval(update, 500);
 }
 
+function openGuideModal(gameId) {
+  const g = GAME_GUIDES[gameId];
+  if (!g) return;
+  modalRoot.innerHTML = `
+    <div class="modal-backdrop" data-close-bg>
+      <div class="modal-sheet">
+        <div class="sec-head" style="margin-bottom:8px;">
+          <strong style="font-size:1.08rem; color:var(--gold);">${g.icon} ${esc(g.title)} 규칙</strong>
+          <button class="icon-btn" data-close-btn type="button">닫기</button>
+        </div>
+        <div style="margin-bottom:10px;">
+          <span class="pill gold">${esc(g.players)}</span>
+        </div>
+        <p style="margin:0 0 12px; font-size:0.88rem; color:var(--text);">${esc(g.shortSummary)}</p>
+
+        <div style="font-size:0.8rem; font-weight:800; color:var(--purple-bright); margin-bottom:6px;">📌 진행 순서</div>
+        <ol style="margin:0 0 14px; padding-left:18px; font-size:0.84rem; color:var(--text-muted); display:grid; gap:6px;">
+          ${g.steps.map((st) => `<li>${esc(st)}</li>`).join('')}
+        </ol>
+
+        <div style="font-size:0.8rem; font-weight:800; color:var(--purple-bright); margin-bottom:6px;">💡 핵심 규칙 & 팁</div>
+        <div style="display:grid; gap:6px; margin-bottom:14px;">
+          ${g.modes.map((m) => `<div style="padding:9px 11px; border-radius:11px; background:rgba(0,0,0,0.3); font-size:0.81rem; color:var(--text-muted);">${esc(m)}</div>`).join('')}
+        </div>
+
+        <button class="btn btn-primary btn-sm" data-close-btn type="button">이해했어요!</button>
+      </div>
+    </div>
+  `;
+  const close = () => { modalRoot.innerHTML = ''; };
+  modalRoot.querySelector('[data-close-bg]')?.addEventListener('click', (e) => { if (e.target.hasAttribute('data-close-bg')) close(); });
+  modalRoot.querySelectorAll('[data-close-btn]').forEach((b) => b.addEventListener('click', close));
+}
+
 function openInviteModal() {
   const url = `${window.location.origin}/room/${state.roomCode}`;
   const qr = renderQrSvg(url, { darkColor: '#17102a', lightColor: '#fffaf0' });
@@ -324,6 +361,13 @@ function renderHome() {
         </button>
       </form>
     </div>
+
+    <div class="card">
+      <div class="sec-head"><span class="sec-title">📖 수록 게임 5종 안내 (터치해 규칙 보기)</span></div>
+      <div class="chips">
+        ${GAMES.map((g) => `<button class="chip" data-open-guide="${g.id}" type="button">${g.icon} ${g.name}</button>`).join('')}
+      </div>
+    </div>
   `;
   document.getElementById('tab-create')?.addEventListener('click', () => { homeTab = 'create'; errorMsg = ''; render(); });
   document.getElementById('tab-join')?.addEventListener('click', () => { homeTab = 'join'; errorMsg = ''; render(); });
@@ -338,15 +382,19 @@ function renderHome() {
       connectSocket({ type: 'join_room', roomCode: code, name });
     }
   });
+  appEl.querySelectorAll('[data-open-guide]').forEach((b) => {
+    b.addEventListener('click', () => openGuideModal(b.dataset.openGuide));
+  });
 }
 
-function renderTopbar(titleText) {
+function renderTopbar(titleText, guideGameId = null) {
   const me = state.players.find((p) => p.id === state.youId);
   return `
     <header class="topbar">
       <div class="brand">${titleText}</div>
       <div class="top-actions">
-        <span class="pill ${connected ? 'live' : 'warn'}">${connected ? '● 연결' : '재연결'}</span>
+        <span class="pill ${connected ? 'live' : 'warn'}">${connected ? '●' : '!'}</span>
+        ${guideGameId ? `<button class="icon-btn" id="btn-top-guide" data-guide-id="${guideGameId}" type="button">📖 규칙</button>` : ''}
         ${state.game && me?.isHost ? `<button class="icon-btn" id="btn-to-lobby" type="button">로비</button>` : ''}
         <button class="icon-btn" id="btn-invite" type="button">초대</button>
         ${!state.game ? `<button class="icon-btn" id="btn-leave" type="button">나가기</button>` : ''}
@@ -358,6 +406,9 @@ function renderTopbar(titleText) {
 function bindTopbarEvents() {
   document.getElementById('btn-invite')?.addEventListener('click', openInviteModal);
   document.getElementById('btn-to-lobby')?.addEventListener('click', () => sendMsg({ type: 'back_to_lobby' }));
+  document.getElementById('btn-top-guide')?.addEventListener('click', (e) => {
+    openGuideModal(e.currentTarget.dataset.guideId);
+  });
   document.getElementById('btn-leave')?.addEventListener('click', () => {
     saveSession(null);
     state = null;
@@ -375,6 +426,7 @@ function renderLobby() {
   const isHost = Boolean(me?.isHost);
   const sel = state.selectedGame || 'liar';
   const count = state.players.length;
+  const selGuide = GAME_GUIDES[sel];
 
   let optionsHtml = '';
   if (isHost) {
@@ -382,17 +434,36 @@ function renderLobby() {
       optionsHtml = `
         <div class="card">
           <div class="sec-head"><span class="sec-title">🤥 라이어 게임 옵션</span></div>
-          <span class="label">모드</span>
-          <div class="chips" style="margin-bottom:10px;">
+
+          <span class="label">게임 모드</span>
+          <div class="chips" style="margin-bottom:12px;">
             <button class="chip ${lobbyConfig.liarMode === 'normal' ? 'active' : ''}" data-liar-mode="normal" type="button">일반 모드</button>
-            <button class="chip ${lobbyConfig.liarMode === 'fool' ? 'active' : ''}" data-liar-mode="fool" type="button">바보 모드 (유사어)</button>
+            <button class="chip ${lobbyConfig.liarMode === 'fool' ? 'active' : ''}" data-liar-mode="fool" type="button">바보 모드 (제시어 2개)</button>
           </div>
-          <span class="label">주제</span>
-          <div class="chips">
-            ${['전체', ...state.liarCategories].map((c) => `
-              <button class="chip ${lobbyConfig.liarCategory === c ? 'active' : ''}" data-liar-cat="${c}" type="button">${c}</button>
-            `).join('')}
+
+          <span class="label">제시어 출제 방식</span>
+          <div class="chips" style="margin-bottom:12px;">
+            <button class="chip ${lobbyConfig.liarWordSource === 'pack' ? 'active' : ''}" data-liar-src="pack" type="button">📚 기본 단어 팩</button>
+            <button class="chip ${lobbyConfig.liarWordSource === 'custom' ? 'active' : ''}" data-liar-src="custom" type="button">✍️ 참여자 직접 출제</button>
           </div>
+
+          ${lobbyConfig.liarWordSource === 'pack' ? `
+            <span class="label">주제 선택</span>
+            <div class="chips">
+              ${['전체', ...state.liarCategories].map((c) => `
+                <button class="chip ${lobbyConfig.liarCategory === c ? 'active' : ''}" data-liar-cat="${c}" type="button">${c}</button>
+              `).join('')}
+            </div>
+          ` : `
+            <label class="label" for="inp-custom-topic">직접 출제 주제 (선택 · 예: 우리끼리, 야식, 연예인)</label>
+            <input id="inp-custom-topic" class="input" maxlength="20" placeholder="비워두면 '직접 출제'" value="${esc(lobbyConfig.liarCustomTopic)}" style="margin-bottom:6px;" />
+            <p class="helper">
+              ${lobbyConfig.liarMode === 'fool'
+                ? '바보 모드: 참여자들이 각자 제시어를 입력하면, 그중 서로 다른 2개를 랜덤으로 뽑아 시민과 바보 라이어에게 각각 나눠줍니다!'
+                : '일반 모드: 참여자들이 각자 제시어를 입력하면, 그중 1개를 랜덤으로 뽑아 시민들에게 나눠줍니다!'
+              }
+            </p>
+          `}
         </div>
       `;
     } else if (sel === 'spyfall') {
@@ -431,7 +502,7 @@ function renderLobby() {
   }
 
   appEl.innerHTML = `
-    ${renderTopbar(`🎭 방 #${esc(state.roomCode)}`)}
+    ${renderTopbar(`🎭 방 #${esc(state.roomCode)}`, sel)}
 
     <div class="card">
       <div class="sec-head">
@@ -468,6 +539,17 @@ function renderLobby() {
       </div>
     </div>
 
+    ${selGuide ? `
+      <div class="card">
+        <div class="sec-head">
+          <span class="sec-title">📖 ${selGuide.icon} ${esc(selGuide.title)} 설명</span>
+          <span class="pill">${esc(selGuide.players)}</span>
+        </div>
+        <p class="helper" style="font-size:0.84rem; color:var(--text); margin-bottom:10px;">${esc(selGuide.shortSummary)}</p>
+        <button class="btn btn-secondary btn-sm" id="btn-open-sel-guide" type="button">📖 자세한 게임 방법 & 역할 보기</button>
+      </div>
+    ` : ''}
+
     ${optionsHtml}
 
     <div style="margin-top:14px;">
@@ -480,6 +562,7 @@ function renderLobby() {
 
   bindTopbarEvents();
   document.getElementById('btn-invite-inline')?.addEventListener('click', openInviteModal);
+  document.getElementById('btn-open-sel-guide')?.addEventListener('click', () => openGuideModal(sel));
 
   appEl.querySelectorAll('[data-kick]').forEach((el) => {
     el.addEventListener('click', (e) => { e.stopPropagation(); sendMsg({ type: 'kick_player', playerId: el.dataset.kick }); });
@@ -490,8 +573,14 @@ function renderLobby() {
   appEl.querySelectorAll('[data-liar-mode]').forEach((b) => {
     b.addEventListener('click', () => { lobbyConfig.liarMode = b.dataset.liarMode; render(); });
   });
+  appEl.querySelectorAll('[data-liar-src]').forEach((b) => {
+    b.addEventListener('click', () => { lobbyConfig.liarWordSource = b.dataset.liarSrc; render(); });
+  });
   appEl.querySelectorAll('[data-liar-cat]').forEach((b) => {
     b.addEventListener('click', () => { lobbyConfig.liarCategory = b.dataset.liarCat; render(); });
+  });
+  document.getElementById('inp-custom-topic')?.addEventListener('input', (e) => {
+    lobbyConfig.liarCustomTopic = e.target.value;
   });
   appEl.querySelectorAll('[data-spy-cnt]').forEach((b) => {
     b.addEventListener('click', () => { lobbyConfig.spyCount = Number(b.dataset.spyCnt); render(); });
@@ -505,7 +594,9 @@ function renderLobby() {
     if (sel === 'liar') {
       config = {
         mode: lobbyConfig.liarMode,
+        wordSource: lobbyConfig.liarWordSource,
         category: lobbyConfig.liarCategory === '전체' ? null : lobbyConfig.liarCategory,
+        customTopic: lobbyConfig.liarCustomTopic,
         liarCount: lobbyConfig.liarCount
       };
     } else if (sel === 'spyfall') {
@@ -528,15 +619,91 @@ function renderLiar(g) {
   const me = state.players.find((p) => p.id === state.youId);
   const isHost = Boolean(me?.isHost);
 
+  // Custom Word Submission Phase
+  if (g.phase === 'submit_words') {
+    const needDistinct = g.mode === 'fool' ? 2 : 1;
+    const canHostStart = g.distinctWordCount >= needDistinct;
+
+    appEl.innerHTML = `
+      ${renderTopbar(`✍️ 제시어 출제 · ${esc(g.category)}`, 'liar')}
+
+      <div class="card">
+        <div class="sec-head">
+          <span class="sec-title">${g.mode === 'fool' ? '🤡 바보 모드 직접 출제' : '🤥 일반 모드 직접 출제'}</span>
+          <span class="pill gold">주제: ${esc(g.category)}</span>
+        </div>
+        <p class="helper" style="font-size:0.84rem; color:var(--text); margin-bottom:12px;">
+          ${g.mode === 'fool'
+            ? '각자 제시어를 비밀로 입력하세요! 모인 제시어 중 <strong>서로 다른 2개</strong>를 뽑아 시민과 바보 라이어에게 각각 나눠줍니다.'
+            : '각자 제시어를 비밀로 입력하세요! 모인 제시어 중 <strong>1개</strong>를 무작위로 뽑아 게임을 시작합니다.'
+          }
+        </p>
+
+        <form id="custom-word-form">
+          <label class="label" for="inp-secret-word">내 비밀 제시어 입력 (1인당 최대 3개)</label>
+          <div class="btn-row">
+            <input id="inp-secret-word" class="input" style="margin:0; flex:2;" maxlength="24" placeholder="예: 민트초코" autocomplete="off" ${g.mySubmittedWords.length >= 3 ? 'disabled' : ''} />
+            <button class="btn btn-primary" style="flex:1;" type="submit" ${g.mySubmittedWords.length >= 3 ? 'disabled' : ''}>제출</button>
+          </div>
+        </form>
+
+        ${g.mySubmittedWords.length ? `
+          <div style="margin-top:10px;">
+            <span class="label">내가 제출한 단어 (다른 사람에게는 비공개)</span>
+            <div class="chips">
+              ${g.mySubmittedWords.map((w) => `<span class="pill live">✓ ${esc(w)}</span>`).join('')}
+            </div>
+          </div>
+        ` : ''}
+      </div>
+
+      <div class="card">
+        <div class="sec-head">
+          <span class="sec-title">제출 현황 (${g.submittedPlayerIds.length}/${state.players.length}명)</span>
+          <span class="pill ${canHostStart ? 'live' : 'warn'}">서로 다른 단어 ${g.distinctWordCount}개</span>
+        </div>
+        <div class="chips" style="margin-bottom:12px;">
+          ${state.players.map((p) => {
+            const done = g.submittedPlayerIds.includes(p.id);
+            return `<span class="chip ${done ? 'done' : ''}">${done ? '✓ ' : '⏳ '}${esc(p.name)}</span>`;
+          }).join('')}
+        </div>
+        <p class="helper" style="margin-bottom:10px;">
+          전원이 1개 이상 제출하면 자동으로 제시어가 추첨되어 게임이 시작됩니다!
+          ${g.mode === 'fool' && g.distinctWordCount < 2 ? '<br/><strong style="color:#fca5a5;">바보 모드는 서로 다른 단어가 최소 2개 필요합니다.</strong>' : ''}
+        </p>
+        ${isHost ? `
+          <button class="btn btn-gold" id="btn-start-custom-now" type="button" ${canHostStart ? '' : 'disabled'}>
+            🎲 모인 제시어(${g.distinctWordCount}개)로 바로 추첨 시작
+          </button>
+        ` : ''}
+      </div>
+    `;
+    bindTopbarEvents();
+    document.getElementById('custom-word-form')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const inp = document.getElementById('inp-secret-word');
+      const word = inp.value.trim();
+      if (!word) return;
+      haptic('light');
+      sendMsg({ type: 'game_action', action: 'submit_custom_word', word });
+      inp.value = '';
+    });
+    document.getElementById('btn-start-custom-now')?.addEventListener('click', () => {
+      sendMsg({ type: 'game_action', action: 'start_with_custom_words' });
+    });
+    return;
+  }
+
   if (g.phase === 'reveal' && g.reveal) {
     const r = g.reveal;
     const isMeLiar = r.liarIds.includes(state.youId);
     appEl.innerHTML = `
-      ${renderTopbar('🤥 라이어 게임 결과')}
+      ${renderTopbar('🤥 라이어 게임 결과', 'liar')}
       <div class="reveal-banner">
         <h2>${r.caughtLiar ? '🎉 라이어 지목 성공!' : '🤥 라이어 생존!'}</h2>
         <p>라이어: <strong>${r.liarIds.map(nameOf).join(', ')}</strong></p>
-        <p style="margin-top:4px;">시민 제시어: <strong style="color:var(--gold);">${esc(r.citizenWord)}</strong>${r.foolWord ? ` / 바보 제시어: <strong>${esc(r.foolWord)}</strong>` : ''}</p>
+        <p style="margin-top:4px;">시민 제시어: <strong style="color:var(--gold);">${esc(r.citizenWord)}</strong>${r.foolWord ? ` / 라이어 제시어: <strong style="color:#fca5a5;">${esc(r.foolWord)}</strong>` : ''}</p>
       </div>
 
       ${isMeLiar ? `
@@ -568,7 +735,17 @@ function renderLiar(g) {
     document.getElementById('btn-liar-guess')?.addEventListener('click', () => {
       sendMsg({ type: 'game_action', action: 'liar_guess', guess: document.getElementById('inp-liar-guess').value });
     });
-    document.getElementById('btn-replay')?.addEventListener('click', () => sendMsg({ type: 'start_game', gameType: 'liar', config: { mode: g.mode } }));
+    document.getElementById('btn-replay')?.addEventListener('click', () => {
+      sendMsg({
+        type: 'start_game',
+        gameType: 'liar',
+        config: {
+          mode: g.mode,
+          wordSource: g.wordSource,
+          customTopic: g.wordSource === 'custom' ? g.category : ''
+        }
+      });
+    });
     document.getElementById('btn-back-lobby2')?.addEventListener('click', () => sendMsg({ type: 'back_to_lobby' }));
     return;
   }
@@ -582,11 +759,11 @@ function renderLiar(g) {
   `;
 
   appEl.innerHTML = `
-    ${renderTopbar(`🤥 라이어 · ${esc(g.category)}`)}
+    ${renderTopbar(`🤥 라이어 · ${esc(g.category)}`, 'liar')}
     <div class="timer-bar">
       <div>
         <div style="font-size:0.75rem; color:var(--text-muted);">첫 설명자: <strong style="color:var(--text);">${esc(nameOf(g.firstSpeakerId))}</strong></div>
-        <div style="font-size:0.74rem; color:var(--purple-bright);">${g.mode === 'fool' ? '바보 모드' : '일반 모드'} · 투표 ${g.votedCount}/${state.players.length}</div>
+        <div style="font-size:0.74rem; color:var(--purple-bright);">${g.mode === 'fool' ? '바보 모드' : '일반 모드'}${g.wordSource === 'custom' ? ' (직접 출제)' : ''} · 투표 ${g.votedCount}/${state.players.length}</div>
       </div>
       <div id="live-clock" class="timer-clock" data-ends-at="${g.timerEndsAt}">03:00</div>
     </div>
@@ -631,7 +808,7 @@ function renderSpyfall(g) {
   if (g.phase === 'reveal' && g.reveal) {
     const r = g.reveal;
     appEl.innerHTML = `
-      ${renderTopbar('🕵️ 스파이폴 결과')}
+      ${renderTopbar('🕵️ 스파이폴 결과', 'spyfall')}
       <div class="reveal-banner">
         <h2>장소: ${esc(r.location)}</h2>
         <p>스파이: <strong>${r.spyIds.map(nameOf).join(', ')}</strong></p>
@@ -663,7 +840,7 @@ function renderSpyfall(g) {
     : `<span class="pill gold">장소</span><div class="secret-word">${esc(g.myCard.location)}</div><div class="secret-role">직업: ${esc(g.myCard.role)}</div><div class="secret-hint">${esc(g.myCard.hint)}</div>`;
 
   appEl.innerHTML = `
-    ${renderTopbar('🕵️ 스파이폴')}
+    ${renderTopbar('🕵️ 스파이폴', 'spyfall')}
     <div class="timer-bar">
       <div>
         <div style="font-size:0.75rem; color:var(--text-muted);">첫 질문자: <strong style="color:var(--text);">${esc(nameOf(g.firstQuestionerId))}</strong></div>
@@ -740,7 +917,7 @@ function renderInsider(g) {
   if (g.phase === 'reveal' && g.reveal) {
     const r = g.reveal;
     appEl.innerHTML = `
-      ${renderTopbar('👁️ 인사이더 결과')}
+      ${renderTopbar('👁️ 인사이더 결과', 'insider')}
       <div class="reveal-banner">
         <h2>${esc(r.winnerText)}</h2>
         <p>정답 단어: <strong style="color:var(--gold);">${esc(r.word)}</strong></p>
@@ -774,7 +951,7 @@ function renderInsider(g) {
   `;
 
   appEl.innerHTML = `
-    ${renderTopbar('👁️ 인사이더')}
+    ${renderTopbar('👁️ 인사이더', 'insider')}
     <div class="timer-bar">
       <div>
         <div style="font-size:0.78rem; color:var(--gold); font-weight:800;">👑 마스터(출제자): ${esc(nameOf(g.masterId))}</div>
@@ -838,7 +1015,7 @@ function renderWerewolf(g) {
   if (g.phase === 'reveal' && g.reveal) {
     const r = g.reveal;
     appEl.innerHTML = `
-      ${renderTopbar('🐺 원나잇 웨어울프 결과')}
+      ${renderTopbar('🐺 원나잇 웨어울프 결과', 'werewolf')}
       <div class="reveal-banner">
         <h2>${esc(r.winnerText)}</h2>
         <p>처형 대상: <strong>${r.executedIds.length ? r.executedIds.map(nameOf).join(', ') : '없음 (전원 1표 이하)'}</strong></p>
@@ -877,7 +1054,6 @@ function renderWerewolf(g) {
     return;
   }
 
-  // Night Action Phase
   if (g.phase === 'night_action') {
     let actionUi = '';
     if (g.submittedNight) {
@@ -950,7 +1126,7 @@ function renderWerewolf(g) {
     const revealedHtml = `<div style="font-size:2.4rem;">${g.myInitialRole.emoji}</div><div class="secret-word">${esc(g.myInitialRole.name)}</div><div class="secret-hint">${esc(g.myInitialRole.desc)}</div>`;
 
     appEl.innerHTML = `
-      ${renderTopbar('🌙 원나잇 · 밤 행동')}
+      ${renderTopbar('🌙 원나잇 · 밤 행동', 'werewolf')}
       <div class="card">
         <div id="sec-stage" class="secret-stage">${hiddenHtml}</div>
         <button id="sec-hold" class="hold-btn" type="button"><div class="fill"></div><span>👆 꾹 눌러서 내 초기 역할 확인</span></button>
@@ -986,13 +1162,12 @@ function renderWerewolf(g) {
     return;
   }
 
-  // Night Result Phase
   if (g.phase === 'night_result') {
     const hiddenHtml = `<div style="font-size:2rem; margin-bottom:8px;">✨</div><div class="secret-role">밤 행동 결과 도착!</div><div class="secret-hint">꾹 눌러서 내 밤 결과를 확인하세요.</div>`;
     const revealedHtml = `<div style="font-size:2rem; margin-bottom:8px;">${g.myInitialRole.emoji}</div><div class="secret-role">${esc(g.myInitialRole.name)}</div><div class="secret-hint" style="color:var(--gold); font-size:0.94rem; font-weight:800;">${esc(g.myNightResult)}</div>`;
 
     appEl.innerHTML = `
-      ${renderTopbar('✨ 원나잇 · 밤 결과 확인')}
+      ${renderTopbar('✨ 원나잇 · 밤 결과 확인', 'werewolf')}
       <div class="card">
         <div id="sec-stage" class="secret-stage">${hiddenHtml}</div>
         <button id="sec-hold" class="hold-btn" type="button"><div class="fill"></div><span>👆 꾹 눌러서 밤 결과 확인</span></button>
@@ -1011,12 +1186,11 @@ function renderWerewolf(g) {
     return;
   }
 
-  // Day Debate & Vote Phase
   const hiddenHtml = `<div style="font-size:1.8rem; margin-bottom:6px;">🔒</div><div class="secret-role">내 밤 정보 다시 보기</div><div class="secret-hint">꾹 눌러서 내 초기 역할 & 밤 결과를 재확인하세요.</div>`;
   const revealedHtml = `<div class="secret-role">${g.myInitialRole.emoji} 초기: ${esc(g.myInitialRole.name)}</div><div class="secret-hint" style="color:var(--gold); font-weight:800;">${esc(g.myNightResult)}</div>`;
 
   appEl.innerHTML = `
-    ${renderTopbar('☀️ 원나잇 · 아침 토론')}
+    ${renderTopbar('☀️ 원나잇 · 아침 토론', 'werewolf')}
     <div class="timer-bar">
       <div>
         <div style="font-size:0.8rem; font-weight:800;">누가 늑대인간일까?</div>
@@ -1061,7 +1235,7 @@ function renderAvalon(g) {
   if (g.phase === 'reveal' && g.reveal) {
     const r = g.reveal;
     appEl.innerHTML = `
-      ${renderTopbar('⚔️ 아발론 최종 결과')}
+      ${renderTopbar('⚔️ 아발론 최종 결과', 'avalon')}
       <div class="reveal-banner">
         <h2>${r.winner === 'good' ? '🛡️ 선 진영 승리!' : '😈 악의 세력 승리!'}</h2>
         <p>${esc(r.winnerReason)}</p>
@@ -1164,7 +1338,7 @@ function renderAvalon(g) {
   }
 
   appEl.innerHTML = `
-    ${renderTopbar(`⚔️ 아발론 · ${g.round + 1}라운드`)}
+    ${renderTopbar(`⚔️ 아발론 · ${g.round + 1}라운드`, 'avalon')}
 
     <div class="card" style="padding:12px 14px;">
       <div class="sec-head" style="margin-bottom:4px;">
@@ -1233,7 +1407,6 @@ function render() {
   if (g.type === 'avalon') return renderAvalon(g);
 }
 
-// Auto-reconnect saved session if URL matches
 const urlCode = getRoomCodeFromUrl();
 const saved = loadSession();
 if (saved && (!urlCode || saved.roomCode === urlCode)) {
