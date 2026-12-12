@@ -1,0 +1,12 @@
+{
+  "name": "party-box-server",
+  "version": "1.0.0",
+  "description": "All-in-one face-to-face party board game hub: Liar Game, Spyfall, Insider, One Night Werewolf, Avalon",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

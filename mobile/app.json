@@ -1,0 +1,23 @@
+{
+  "expo": {
+    "name": "PartyBox",
+    "slug": "party-box",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0f0c1a",
+    "newArchEnabled": false,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.partybox.app"
+    },
+    "android": {
+      "package": "com.partybox.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#100c1d"
+      }
+    }
+  }
+}
